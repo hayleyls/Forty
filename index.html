@@ -41,9 +41,11 @@ h1,h2,h3,p{margin:0}
 .wk{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;padding:16px 16px 8px}
 .day{border:0;background:none;border-radius:6px;padding:8px 0;display:grid;justify-items:center;gap:4px;color:var(--soft);font-size:14px;font-weight:600}
 .day b{font:800 24px/1 var(--d)}.day.on{background:var(--sf);color:var(--ink)}.day.now{background:var(--ink);color:var(--bg)}
+.wknav{display:flex;justify-content:space-between;align-items:center;padding:12px 16px 0}.wknav button{border:0;background:none;min-width:44px;min-height:44px;font-size:28px;font-weight:700}.wknav button:disabled{opacity:.25}
 .day i{width:6px;height:6px;border-radius:3px;background:transparent}.day i.y{background:var(--ac)}
 .list{padding:0 24px}
 .row{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;min-height:68px;padding:10px 0;border:0;border-bottom:1px solid var(--line);background:none;text-align:left}
+.row>span:first-child{flex:1}.row>.d,.row>.btn,.row>.del{flex:none}
 .row small{display:block;color:var(--soft);font-size:14px;font-weight:600}.row b{font-size:16px}.row .d{font-size:28px;white-space:nowrap}
 .note{padding:16px 24px;color:var(--soft);font-size:14px}
 .tabs{position:sticky;bottom:0;margin-top:auto;display:grid;grid-template-columns:repeat(3,1fr);background:var(--sf);border-top:1px solid var(--line);padding-bottom:var(--b);z-index:2}
@@ -154,7 +156,12 @@ async function restore(file){try{const j=JSON.parse(await file.text());if(j.app!
 /* ---------- derived ---------- */
 const doneOn=(k,kind)=>S.log.some(e=>e.date===k&&(!kind||e.kind===kind||e.type===kind));
 const weekDates=d=>{const m=new Date(d);m.setDate(m.getDate()-((m.getDay()+6)%7));return [...Array(7)].map((_,i)=>{const x=new Date(m);x.setDate(m.getDate()+i);return x})};
-const runsThisWeek=d=>weekDates(d).filter(x=>doneOn(key(x),'run')).length;
+const inWeek=(d,f)=>{const ks=weekDates(d).map(key);return S.log.filter(e=>!e.preview&&ks.includes(e.date)&&f(e))};
+const runsThisWeek=d=>inWeek(d,e=>e.kind==='run').length;
+const typeDone=(t,d)=>inWeek(d,e=>t==='run'?e.kind==='run':t==='mob'?e.kind==='mobility'&&e.routine==='rest':e.kind==='strength'&&e.type===t).length;
+const slotDone=x=>{const pp=plan(x);if(!['A','B','run','mob'].includes(pp))return false;const idx=weekDates(x).filter(y=>plan(y)===pp).findIndex(y=>key(y)===key(x));return typeDone(pp,x)>idx};
+const parseKey=k=>{const[y,m,d]=k.split('-').map(Number);return new Date(y,m-1,d)};
+const NAMES={A:'Strength A',B:'Strength B',run:'Run',mob:'Mobility'};
 const runsPlanned=d=>weekDates(d).filter(x=>plan(x)==='run').length;
 const hist=ex=>S.log.filter(e=>e.kind==='strength'&&!e.preview&&e.sets?.some(s=>s.ex===ex)).sort((a,b)=>b.at-a.at);
 const setsOf=(e,ex)=>e.sets.filter(s=>s.ex===ex);
@@ -183,16 +190,19 @@ const backupBox=()=>`<div class="list" style="padding-bottom:24px"><h2 class="d 
 
 function vToday(){const d=today(),p=plan(d),w=weekOf(d),k=key(d);let hero;
  if(p==='pre'){const n=days(d,START);hero=`<div class="hero"><div class="meta"><span>${nice(d)}</span><span>Week 0</span></div><h1 class="d big">${n} day${n===1?'':'s'} to go</h1><p>Your first session is Strength A on Monday 21 December. Have a look around first.</p><button class="btn ink" data-a="begin" data-v="A" data-p="1">Try Strength A</button><button class="btn q" data-a="begin" data-v="run" data-p="1">Try a run</button></div>`}
- else if(p==='A'||p==='B'){const b=build(p,w,'full');hero=doneOn(k,p)?`<div class="hero"><div class="meta"><span>${nice(d)}</span><span>Week ${w}</span></div><h1 class="d big">Done</h1><p>Strength ${p} is logged. Have something with protein soon.</p><button class="btn ink" data-a="tab" data-v="log">See what goes up next</button></div>`
+ else if(p==='A'||p==='B'){const b=build(p,w,'full');hero=typeDone(p,d)?`<div class="hero"><div class="meta"><span>${nice(d)}</span><span>Week ${w}</span></div><h1 class="d big">Done</h1><p>Strength ${p} is logged this week. Have something with protein soon.</p><button class="btn ink" data-a="tab" data-v="log">See what goes up next</button></div>`
   :`<div class="hero"><div class="meta"><span>${nice(d)}</span><span>Week ${w}</span></div><h1 class="d big">Strength ${p}</h1><p>About 45 minutes. Stop each set with ${b.rir} good reps left.${b.easy?' Easier week: one set fewer.':''}</p><button class="btn ink" data-a="checkin" data-v="${p}">Check in and start</button></div>`}
- else if(p==='run'){const r=runPlan(w,d.getDay()===0);hero=doneOn(k,'run')?`<div class="hero"><div class="meta"><span>${nice(d)}</span><span>Week ${w}</span></div><h1 class="d big">Run done</h1><p>Logged. Drink some water and eat something with protein.</p></div>`
+ else if(p==='run'){const r=runPlan(w,d.getDay()===0);hero=slotDone(d)?`<div class="hero"><div class="meta"><span>${nice(d)}</span><span>Week ${w}</span></div><h1 class="d big">Run done</h1><p>Logged. Drink some water and eat something with protein.</p></div>`
   :`<div class="hero"><div class="meta"><span>${nice(d)}</span><span>Week ${w}</span></div><h1 class="d big">Run</h1><p>30 minutes: ${r.label}. First thing, once it's light, on a flat route.</p><button class="btn ink" data-a="begin" data-v="run">Start run</button></div>`}
  else if(p==='mob'){hero=`<div class="hero"><div class="meta"><span>${nice(d)}</span><span>Week ${w}</span></div><h1 class="d big">Mobility</h1><p>10 minutes, moving slowly through about 80% of your range.</p><button class="btn ink" data-a="mob" data-v="rest">${doneOn(k,'mobility')?'Do it again':'Start'}</button></div>`}
  else{const owe=runsThisWeek(d)<runsPlanned(d)&&![1,5].includes(d.getDay());hero=`<div class="hero"><div class="meta"><span>${nice(d)}</span><span>Week ${w}</span></div><h1 class="d big">Rest day</h1><p>${d.getDay()===4||d.getDay()===0?'An easy walk is fine.':'Rest, or an easy walk.'}${owe?' This week\'s run isn\'t done yet, and you can do it first thing today.':''}</p>${owe?`<button class="btn ink" data-a="begin" data-v="run">Do this week's run</button>`:''}</div>`}
- const wd=weekDates(d<START?START:d),strip=wd.map(x=>{const pp=plan(x),kk=key(x),dn=pp!=='rest'&&S.log.some(e=>e.date===kk&&e.kind!=='checkin'&&(e.kind==='mobility'?e.routine!=='neck':true)&&!e.preview);return `<div class="day ${kk===k?'now':['A','B','run'].includes(pp)?'on':''}"><span>${DN[x.getDay()].slice(0,3)}</span><b>${LBL[pp]}</b><i class="${dn?'y':''}"></i></div>`}).join('');
+ const bd=new Date(d);bd.setDate(bd.getDate()+7*(S.wo||0));const wd=weekDates(bd<START?START:bd),ww=weekOf(wd[0]),cw=weekOf(d<START?START:d);
+ const strip=wd.map(x=>{const pp=plan(x),kk=key(x);return `<button class="day ${kk===k?'now':['A','B','run'].includes(pp)?'on':''}" data-a="day" data-v="${kk}" aria-label="${nice(x)}: ${NAMES[pp]||'Rest'}"><span>${DN[x.getDay()].slice(0,3)}</span><b>${LBL[pp]}</b><i class="${slotDone(x)?'y':''}"></i></button>`}).join('');
+ const wkLabel=ww===cw?'This week':ww===cw+1?'Next week':ww===cw-1?'Last week':`Week ${ww}`;
  const neck=doneOn(k)&&S.log.some(e=>e.date===k&&e.routine==='neck');
  const rd=days(d,RACE);
- return `${hero}<div class="wk" aria-label="This week">${strip}</div><div class="list">
+ return `${hero}<div class="wknav"><button data-a="wk" data-v="-1" aria-label="Previous week" ${ww<=1?'disabled':''}>‹</button><b>${wkLabel}</b><button data-a="wk" data-v="1" aria-label="Next week" ${ww>=44?'disabled':''}>›</button></div><div class="wk" aria-label="${wkLabel}">${strip}</div><p class="note" style="padding:0 24px 4px;font-size:13px">Tap a day to preview it or do it today.</p><div class="list">
+ <button class="row" data-a="pick"><span><b>Do a different workout</b><small>Swap days, or preview what's coming</small></span><span class="d">›</span></button>
  <button class="row" data-a="mob" data-v="neck"><span><b>Neck routine</b><small>Good at the end of your workday</small></span><span class="d">${neck?'Done':'5 min'}</span></button>
  ${p!=='pre'&&p!=='run'&&p!=='rest'&&![1,5].includes(d.getDay())&&runsThisWeek(d)<runsPlanned(d)?`<button class="row" data-a="begin" data-v="run"><span><b>This week's run</b><small>Not done yet. Any day, first thing.</small></span><span class="d">30 min</span></button>`:''}
  <button class="row" data-a="tab" data-v="race"><span><b>Hibiscus Half</b><small>About 17 October 2027</small></span><span class="d">${rd} days</span></button></div>${syncNote()}${tabs()}`}
@@ -248,8 +258,27 @@ function vRun(){const a=S.active;
 
 function vMob(){const m=MOB[S.mob],t=S.mobT||[];return `<div class="full lt"><div class="top"><button class="link" data-a="close">Back</button><span>${m.t}</span></div><div class="stack" style="padding-top:12px"><h1 class="d l">${m.n}</h1>${m.note?`<p class="sub">${m.note}</p>`:'<p class="sub">Slow and controlled, about 80% of your range. Stop if you feel pinching, slipping, tingling or dizziness.</p>'}${m.items.map((x,i)=>`<button class="check" data-a="mtick" data-v="${i}" aria-pressed="${!!t[i]}"><span>${t[i]?'✓':''}</span><span>${esc(x)}</span></button>`).join('')}</div><div class="grow"></div><button class="btn ink" data-a="mobdone">Done</button></div>`}
 
+const strengthGap=()=>{const l=S.log.filter(e=>e.kind==='strength'&&!e.preview).sort((a,b)=>b.at-a.at)[0];return l?days(parseKey(l.date),today()):99};
+function vPick(){const k=S.pick,d=k?parseKey(k):today(),isToday=!k||k===key(today()),pp=plan(d),w=Math.max(1,weekOf(d)),gap=strengthGap();
+ const order=['A','B','run','mob'].sort((a,b)=>(b===pp)-(a===pp));
+ const desc=t=>t==='A'||t==='B'?`About 45 minutes, ${build(t,w,'full').steps.length} sets`:t==='run'?`About 30 minutes: ${runPlan(w,pp==='run'&&d.getDay()===0).label}`:'10 minutes of slow, controlled moves';
+ const intro=isToday?'Anything you start now is logged for today.':pp==='rest'||pp==='pre'?'A rest day. You can still preview a workout, or start one now and log it for today.':`Planned: ${NAMES[pp]}. If you start it now, it's logged for today and ticks off this slot.`;
+ return `<div class="full lt"><div class="top"><button class="link" data-a="close">Back</button><span>Week ${w}</span></div><div class="stack" style="padding-top:12px"><h1 class="d m">${isToday?'Choose a workout':nice(d)}</h1><p class="sub">${intro}</p>
+ ${order.map(t=>{const dn=typeDone(t,d);return `<div class="warn" style="gap:10px"><div class="top"><b class="d s">${NAMES[t]}</b><small style="font-weight:700">${[t===pp?(isToday?'Planned today':'Planned'):'',dn?'Done this week':''].filter(Boolean).join(' · ')}</small></div><span class="sub">${esc(desc(t))}</span>${(t==='A'||t==='B')&&gap<=1?`<span>You did strength ${gap===0?'today':'yesterday'}. A day between strength sessions helps you recover.</span>`:''}<div class="boxes" style="gap:8px"><button class="btn q" style="min-height:48px" data-a="preview" data-v="${t}" data-k="${key(d)}">Preview</button><button class="btn" style="min-height:48px;background:var(--ink);color:var(--bg)" data-a="startpick" data-v="${t}">Start now</button></div></div>`}).join('')}</div></div>`}
+function vPreview(){const {t,k}=S.prev,d=parseKey(k),w=Math.max(1,weekOf(d));let body;
+ if(t==='A'||t==='B'){const b=build(t,w,'full'),G=[];for(const s of b.steps){let g=G.find(g=>g.l===s.block);if(!g)G.push(g={l:s.block,ex:[]});if(!g.ex.some(e=>e.ex===s.ex))g.ex.push({ex:s.ex,of:s.of})}
+  body=`<p class="sub">Week ${w}. About 45 minutes. Stop each set with ${b.rir} good reps left.${b.easy?' Easier week: one set fewer.':''}</p><div class="row"><span><b>Warm-up</b><small>Bike, then ${MOB.warm.items.length-1} mobility moves</small></span><span class="d">8 min</span></div>`+G.map(g=>`<h2 class="d s" style="padding-top:16px">${g.l}</h2>`+g.ex.map(({ex,of})=>{const x=EX[ex],load=(x.u==='kg'||x.u==='notch')&&hist(ex).length?fmt(ex,startLoad(ex)):'';return `<div class="row" style="align-items:flex-start"><span><b>${esc(x.n)}</b><small>${of} × ${x.r[0]===x.r[1]?x.r[0]:x.r[0]+'–'+x.r[1]} ${x.u==='s'?'seconds':'reps'}${x.each?', '+x.each:''}</small><small style="font-weight:400;padding-top:4px">${esc(x.c)}</small></span><span class="d">${esc(load)}</span></div>`}).join('')).join('')}
+ else if(t==='run'){const r=runPlan(w,plan(d)==='run'&&d.getDay()===0),mid=r.segs.slice(1,-1),tot=Math.round(r.segs.reduce((a,s)=>a+s[1],0)/60);
+  body=`<p class="sub">Week ${w}. ${tot} minutes on your feet. Easy means you can still talk.</p>
+  <div class="row"><span><b>Before you start</b><small>Ankle rocks, leg swings, some water</small></span><span class="d">3 min</span></div>
+  <div class="row"><span><b>Warm-up walk</b><small>Brisk but easy. 8 minutes if your joints feel stiff.</small></span><span class="d">5 min</span></div>
+  <div class="row"><span><b>${r.rounds>1?r.rounds+' rounds':'Easy run'}</b><small>${r.rounds>1?`Jog ${mmss(mid[0][1])}, then walk ${mmss(mid[1][1])}`:'Continuous, at a pace where you can talk'}</small></span><span class="d">${Math.round(mid.reduce((a,s)=>a+s[1],0)/60)} min</span></div>
+  <div class="row"><span><b>Cool-down walk</b><small>Let your breathing settle</small></span><span class="d">5 min</span></div>`}
+ else body=`<p class="sub">${MOB.rest.t}. Slow and controlled, about 80% of your range.</p>`+MOB.rest.items.map(x=>`<div class="row"><span><b style="font-weight:600">${esc(x)}</b></span></div>`).join('');
+ return `<div class="full lt"><div class="top"><button class="link" data-a="unprev">Back</button><span>Preview</span></div><div class="stack" style="padding-top:12px;gap:4px"><h1 class="d l" style="padding-bottom:8px">${NAMES[t]}</h1>${body}</div><div class="grow"></div><div style="padding-top:20px"><button class="btn" style="background:var(--ink);color:var(--bg)" data-a="startpick" data-v="${t}">Start now</button></div></div>`}
+
 function render(){const app=$('#app'),y=scrollY;let h;
- if(S.view==='checkin')h=vCheckin();else if(S.view==='session')h=S.hurt?vHurt():vSession();else if(S.view==='run')h=vRun();else if(S.view==='mob')h=vMob();
+ if(S.view==='checkin')h=vCheckin();else if(S.view==='pick')h=vPick();else if(S.view==='preview')h=vPreview();else if(S.view==='session')h=S.hurt?vHurt():vSession();else if(S.view==='run')h=vRun();else if(S.view==='mob')h=vMob();
  const base=S.tab==='log'?vLog():S.tab==='race'?vRace():vToday();
  app.innerHTML=base+(h||'');document.body.style.overflow=h?'hidden':'';if(!h)scrollTo(0,y)}
 
@@ -266,10 +295,10 @@ function loop(){clearInterval(tick);tick=setInterval(()=>{const a=S.active;if(!a
 
 document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b||b.disabled)return;const A=b.dataset.a,V=b.dataset.v,a=S.active;
  switch(A){
- case 'tab':S.tab=V;S.armed=null;S.msg=null;scrollTo(0,0);break;
+ case 'tab':S.tab=V;S.armed=null;S.msg=null;if(V==='today')S.wo=0;scrollTo(0,0);break;
  case 'checkin':S.ci={type:V};S.view='checkin';break;
  case 'ci':S.ci[b.dataset.k]=V;break;
- case 'close':S.view=null;S.ci=null;break;
+ case 'close':S.view=null;S.ci=null;S.pick=null;break;
  case 'go':{const c=S.ci;addEntry({kind:'checkin',date:key(today()),shoulder:c.shoulder,neck:c.neck,energy:c.energy});startStrength(c.type,V,false);break}
  case 'begin':if(V==='run')startRun(!!b.dataset.p);else startStrength(V,'full',!!b.dataset.p);break;
  case 'tick':a.warm={...(a.warm||{}),[V]:!a.warm?.[V]};break;
@@ -295,6 +324,12 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b
  case 'mobdone':addEntry({kind:'mobility',routine:S.mob,date:key(today())});S.view=null;break;
  case 'accept':{const s=suggest(V);if(s.go!==undefined){S.settings.next={...(S.settings.next||{}),[V]:{v:s.go,at:Date.now()}};saveSettings()}break}
  case 'backup':backup();break;
+ case 'pick':S.pick=null;S.view='pick';break;
+ case 'day':S.pick=V;S.view='pick';break;
+ case 'wk':S.wo=(S.wo||0)+(+V);break;
+ case 'preview':S.prev={t:V,k:b.dataset.k};S.view='preview';break;
+ case 'unprev':S.view='pick';break;
+ case 'startpick':if(V==='run')startRun(false);else if(V==='mob'){S.mob='rest';S.mobT=[];S.view='mob'}else{S.ci={type:V};S.view='checkin'}break;
  case 'del':if(S.armed===V){delEntry(V);S.armed=null}else S.armed=V;break;
  }
  persist();render()});
